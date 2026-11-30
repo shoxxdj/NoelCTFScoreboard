@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const path = require('path');
 
 const app = express();
-const PORT = 3003;
+const PORT = 8888;
 
 app.use(express.json());
 
@@ -86,13 +86,17 @@ async function loadChallenges() {
   return challenges.sort((a, b) => a.day - b.day);
 }
 
+// Mode test : CTF_TEST=1 déverrouille tous les challenges, quelle que soit la date
+const TEST_MODE = process.env.CTF_TEST === '1';
+
 // Vérifier si un jour est déverrouillé (chaque jour de décembre à 10h)
 function isDayUnlocked(day) {
+  if (TEST_MODE) return true;
+
   const now = new Date();
   // Décembre = mois 11 en JavaScript (0-indexé)
   const unlockDate = new Date(now.getFullYear(), 11, day, 10, 0, 0);
   return now >= unlockDate;
-  //return true;
 }
 
 // Normaliser le nom d'équipe (enlever espaces superflus et uniformiser la casse)
@@ -302,5 +306,8 @@ app.get('/api/solves', (req, res) => {
   app.listen(PORT, "127.0.0.1", () => {
     console.log(`\n🎄 CTF de l'Avent démarré sur http://localhost:${PORT}`);
     console.log(`📅 Date actuelle: ${new Date().toLocaleString('fr-FR')}`);
+    if (TEST_MODE) {
+      console.log('🧪 MODE TEST actif (CTF_TEST=1) : tous les challenges sont déverrouillés');
+    }
   });
 })();
