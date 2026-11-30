@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Statistiques - CTF de l'Avent</title>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; }
+
+    h1 {
+      text-align: center;
+      color: white;
+      margin-bottom: 30px;
+      font-size: 2.5em;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+    }
+
+    .nav { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+
+    .nav a {
+      color: white;
+      text-decoration: none;
+      padding: 10px 20px;
+      background: rgba(255,255,255,0.2);
+      border-radius: 8px;
+      transition: background 0.3s;
+    }
+
+    .nav a:hover { background: rgba(255,255,255,0.3); }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+      margin-bottom: 30px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 25px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+      margin-bottom: 30px;
+    }
+
+    .stats-grid .card { margin-bottom: 0; }
+
+    .card h2 {
+      color: #333;
+      margin-bottom: 20px;
+      font-size: 1.3em;
+      border-bottom: 3px solid #667eea;
+      padding-bottom: 10px;
+    }
+
+    .chart-wrapper { height: 400px; position: relative; }
+
+    .loading, .empty { text-align: center; color: white; font-size: 1.5em; margin-top: 50px; }
+
+    .table-scroll { overflow-x: auto; }
+
+    table { width: 100%; border-collapse: collapse; }
+
+    th, td {
+      padding: 10px;
+      text-align: left;
+      border-bottom: 1px solid #eee;
+      font-size: 0.95em;
+      white-space: nowrap;
+    }
+
+    th { background: #f8f9fa; font-weight: 600; color: #555; }
+
+    tr:hover { background: #f8f9fa; }
+
+    .fastest-team { color: #667eea; font-weight: bold; }
+
+    .time-badge {
+      display: inline-block;
+      padding: 4px 8px;
+      background: #e3f2fd;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #1976d2;
+    }
+
+    .fastest-solve { background: #fff3cd; color: #856404; font-weight: bold; }
+
+    .unsolved-badge { background: #f8d7da; color: #721c24; }
+
+    .trophy { font-size: 1.2em; margin-right: 5px; }
+
+    .stat-number { font-size: 2em; font-weight: bold; color: #667eea; margin: 10px 0 0; }
+
+    .stat-label { color: #666; font-size: 0.9em; margin-bottom: 15px; }
+
+    .overall-fastest {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 20px;
+      border-radius: 12px;
+      text-align: center;
+    }
+
+    .overall-fastest .team-name { font-size: 1.8em; font-weight: bold; margin: 10px 0; }
+
+    .overall-fastest .time { font-size: 1.3em; opacity: 0.9; }
+
+    .hint { color: #777; font-size: 0.85em; margin-bottom: 15px; line-height: 1.4; }
+
+    select {
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 2px solid #667eea;
+      font-size: 1em;
+      cursor: pointer;
+    }
+
+    select:focus { outline: none; border-color: #764ba2; }
+
+    .muted { color: #999; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="container">
+      <div class="nav">
+        <a href="/">← Challenges</a>
+        <a href="/scoreboard">🏆 Scoreboard</a>
+      </div>
+
+      <h1>📊 Statistiques du CTF 📊</h1>
+
+      <div v-if="loading" class="loading">Chargement des statistiques...</div>
+      <div v-else-if="error" class="empty">{{ error }}</div>
+      <div v-else-if="unlockedDays.length === 0" class="empty">Aucun challenge n'est encore ouvert.</div>
+
+      <div v-else>
+        <!-- Vue d'ensemble -->
+        <div class="stats-grid">
+          <div class="card">
+            <h2>📈 Vue d'ensemble</h2>
+            <div class="stat-number">{{ teams.length }}</div>
+            <div class="stat-label">Équipes participantes</div>
+            <div class="stat-number">{{ solves.length }}</div>
+            <div class="stat-label">Challenges résolus au total</div>
+            <div class="stat-number">{{ day1Count }}</div>
+            <div class="stat-label">Équipes ayant résolu le challenge 1</div>
+          </div>
+
+          <div class="card">
+            <h2>⚡ Équipe la plus rapide (moyenne)</h2>
+            <p class="hint">
+              Moyenne sur tous les challenges ouverts. Un challenge non résolu compte
+              pour le temps écoulé depuis son ouverture (10h le jour J).
+            </p>
+            <div v-if="teamsData.length" class="overall-fastest">
+              <div class="trophy">🏆</div>
+              <div class="team-name">{{ teamsData[0].name }}</div>
+              <div class="time">Temps moyen : {{ formatDuration(teamsData[0].avgTime) }}</div>
+              <div style="margin-top: 10px; font-size: 0.9em; opacity: 0.8;">
+                {{ teamsData[0].solvedCount }} / {{ unlockedDays.length }} challenges résolus
+              </div>
+            </div>
+            <div v-else class="muted" style="text-align: center; padding: 20px;">Pas encore de données</div>
+          </div>
+        </div>
+
+        <!-- Participation -->
+        <div class="card">
+          <h2>👥 Nombre d'équipes par challenge</h2>
+          <div class="chart-wrapper">
+            <canvas ref="participationChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Plus rapide par challenge -->
+        <div class="card">
+          <h2>🏃 Équipe la plus rapide par challenge</h2>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Challenge</th>
+                  <th>Équipe la plus rapide</th>
+                  <th>Temps de résolution</th>
+                  <th>Équipes ayant résolu</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="stat in challengeStats" :key="stat.day">
+                  <td><strong>Jour {{ stat.day }}</strong></td>
+                  <td>
+                    <span v-if="stat.fastest" class="fastest-team">
+                      <span class="trophy">🥇</span>{{ stat.fastest.name }}
+                    </span>
+                    <span v-else class="muted">-</span>
+                  </td>
+                  <td>
+                    <span v-if="stat.fastest" class="time-badge">{{ formatDuration(stat.fastest.time) }}</span>
+                    <span v-else class="muted">-</span>
+                  </td>
+                  <td>{{ stat.solveCount }} équipe(s)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Temps de la plus rapide -->
+        <div class="card">
+          <h2>⏱️ Temps de résolution de l'équipe la plus rapide</h2>
+          <div class="chart-wrapper">
+            <canvas ref="timeChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Temps par équipe -->
+        <div class="card">
+          <h2>⏰ Temps de résolution par équipe et par challenge</h2>
+
+          <div style="margin-bottom: 20px;">
+            <label for="teamSelect" style="font-weight: 600; margin-right: 10px;">Équipe :</label>
+            <select id="teamSelect" v-model="selectedTeam">
+              <option value="">-- Toutes les équipes --</option>
+              <option v-for="t in teamsSortedByName" :key="t.key" :value="t.key">{{ t.name }}</option>
+            </select>
+          </div>
+
+          <!-- Vue détaillée d'une équipe -->
+          <div v-if="selectedTeamData">
+            <h3 style="color: #667eea; margin-bottom: 15px;">📊 {{ selectedTeamData.name }}</h3>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Challenge</th>
+                    <th>Temps de résolution</th>
+                    <th>Position</th>
+                    <th>Points gagnés</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="day in unlockedDays" :key="day"
+                      :style="{ opacity: selectedTeamData.days[day].solved ? 1 : 0.6 }">
+                    <td><strong>Jour {{ day }}</strong></td>
+                    <td>
+                      <span :class="['time-badge', {
+                              'fastest-solve': selectedTeamData.days[day].isFastest,
+                              'unsolved-badge': !selectedTeamData.days[day].solved
+                            }]">
+                        {{ formatDuration(selectedTeamData.days[day].time) }}
+                        <span v-if="selectedTeamData.days[day].isFastest">⚡</span>
+                        <span v-if="!selectedTeamData.days[day].solved">❌</span>
+                      </span>
+                    </td>
+                    <td>
+                      <span v-if="selectedTeamData.days[day].solved">
+                        <span v-if="selectedTeamData.days[day].position <= 3" class="trophy">
+                          {{ ['🥇', '🥈', '🥉'][selectedTeamData.days[day].position - 1] }}
+                        </span>
+                        {{ formatPosition(selectedTeamData.days[day].position) }}
+                      </span>
+                      <span v-else class="muted">Non résolu</span>
+                    </td>
+                    <td>
+                      <strong v-if="selectedTeamData.days[day].solved">{{ selectedTeamData.days[day].points }} points</strong>
+                      <span v-else class="muted">0 point</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div style="margin-top: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
+              <strong>Temps moyen :</strong>
+              <span class="time-badge">{{ formatDuration(selectedTeamData.avgTime) }}</span>
+              <span style="margin-left: 15px;">
+                <strong>Classement temps moyen :</strong> {{ formatPosition(selectedTeamData.rank) }} / {{ teamsData.length }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Vue globale -->
+          <div v-else class="table-scroll">
+            <p class="hint">Trié par temps moyen. ⚡ = plus rapide du jour, ❌ = non résolu (temps écoulé depuis l'ouverture).</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Équipe</th>
+                  <th v-for="day in unlockedDays" :key="day">Jour {{ day }}</th>
+                  <th>Temps moyen</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="team in teamsData" :key="team.key">
+                  <td>{{ team.rank }}</td>
+                  <td><strong>{{ team.name }}</strong></td>
+                  <td v-for="day in unlockedDays" :key="day">
+                    <span :class="['time-badge', {
+                            'fastest-solve': team.days[day].isFastest,
+                            'unsolved-badge': !team.days[day].solved
+                          }]">
+                      {{ formatDuration(team.days[day].time) }}
+                      <span v-if="team.days[day].isFastest">⚡</span>
+                      <span v-if="!team.days[day].solved">❌</span>
+                    </span>
+                  </td>
+                  <td><span class="time-badge">{{ formatDuration(team.avgTime) }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, markRaw } = Vue;
+
+    // Les challenges ouvrent chaque jour de décembre à 10h (même règle que le serveur)
+    function unlockTime(day) {
+      return new Date(new Date().getFullYear(), 11, day, 10, 0, 0);
+    }
+
+    createApp({
+      data() {
+        return {
+          loading: true,
+          error: null,
+          solves: [],
+          challenges: [],
+          selectedTeam: '',
+          now: new Date(),
+          charts: {}
+        };
+      },
+
+      computed: {
+        // Jours ouverts (d'après le serveur) + jours ayant des solves
+        unlockedDays() {
+          return [...new Set([
+            ...this.challenges.filter(c => c.unlocked).map(c => c.day),
+            ...this.solves.map(s => s.day)
+          ])].sort((a, b) => a - b);
+        },
+
+        // Solves par jour, triés par ordre de résolution, avec temps et position
+        solvesByDay() {
+          const byDay = {};
+          this.unlockedDays.forEach(day => {
+            const open = unlockTime(day);
+            byDay[day] = this.solves
+              .filter(s => s.day === day)
+              .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
+              .map((s, i) => ({
+                ...s,
+                time: new Date(s.timestamp) - open,
+                position: i + 1
+              }));
+          });
+          return byDay;
+        },
+
+        // Liste des équipes (clé = nom normalisé, nom = premier nom affiché)
+        teams() {
+          const map = new Map();
+          this.solves.forEach(s => {
+            if (!map.has(s.teamNormalized)) {
+              map.set(s.teamNormalized, { key: s.teamNormalized, name: s.team });
+            }
+          });
+          return [...map.values()];
+        },
+
+        teamsSortedByName() {
+          return [...this.teams].sort((a, b) => a.name.localeCompare(b.name));
+        },
+
+        day1Count() {
+          return (this.solvesByDay[1] || []).length;
+        },
+
+        challengeStats() {
+          return this.unlockedDays.map(day => {
+            const list = this.solvesByDay[day];
+            return {
+              day,
+              solveCount: list.length,
+              fastest: list.length ? { name: list[0].team, time: list[0].time } : null
+            };
+          });
+        },
+
+        // Données complètes par équipe :
+        // challenge non résolu => temps écoulé depuis l'ouverture jusqu'à maintenant
+        teamsData() {
+          const data = this.teams.map(team => {
+            const days = {};
+            let total = 0;
+            let solvedCount = 0;
+
+            this.unlockedDays.forEach(day => {
+              const solve = this.solvesByDay[day].find(s => s.teamNormalized === team.key);
+              if (solve) {
+                days[day] = {
+                  solved: true,
+                  time: solve.time,
+                  position: solve.position,
+                  points: solve.points,
+                  isFastest: solve.position === 1
+                };
+                solvedCount++;
+              } else {
+                days[day] = {
+                  solved: false,
+                  time: Math.max(this.now - unlockTime(day), 0),
+                  position: null,
+                  points: 0,
+                  isFastest: false
+                };
+              }
+              total += days[day].time;
+            });
+
+            return {
+              ...team,
+              days,
+              solvedCount,
+              avgTime: this.unlockedDays.length ? total / this.unlockedDays.length : 0
+            };
+          });
+
+          data.sort((a, b) => a.avgTime - b.avgTime || b.solvedCount - a.solvedCount);
+          data.forEach((t, i) => { t.rank = i + 1; });
+          return data;
+        },
+
+        selectedTeamData() {
+          if (!this.selectedTeam) return null;
+          return this.teamsData.find(t => t.key === this.selectedTeam) || null;
+        }
+      },
+
+      mounted() {
+        this.fetchData();
+      },
+
+      methods: {
+        async fetchData() {
+          try {
+            const [solvesRes, chRes] = await Promise.all([
+              fetch('/api/solves'),
+              fetch('/api/challenges')
+            ]);
+            this.solves = await solvesRes.json();
+            this.challenges = await chRes.json();
+            this.now = new Date();
+          } catch (err) {
+            console.error('Erreur chargement données:', err);
+            this.error = 'Impossible de charger les statistiques.';
+          } finally {
+            this.loading = false;
+            this.$nextTick(() => this.buildCharts());
+          }
+        },
+
+        formatDuration(ms) {
+          if (ms == null || ms < 0) return '-';
+
+          const days = Math.floor(ms / 86400000);
+          const hours = Math.floor((ms % 86400000) / 3600000);
+          const minutes = Math.floor((ms % 3600000) / 60000);
+          const seconds = Math.floor((ms % 60000) / 1000);
+
+          if (days > 0) return `${days}j ${hours}h ${minutes}min`;
+          if (hours > 0) return `${hours}h ${minutes}min`;
+          if (minutes > 0) return `${minutes}min ${seconds}s`;
+          return `${seconds}s`;
+        },
+
+        formatPosition(pos) {
+          return pos === 1 ? '1er' : `${pos}ème`;
+        },
+
+        buildCharts() {
+          if (!this.$refs.participationChart || !this.$refs.timeChart) return;
+          Object.values(this.charts).forEach(c => c.destroy());
+
+          const labels = this.challengeStats.map(s => `Jour ${s.day}`);
+
+          this.charts.participation = markRaw(new Chart(this.$refs.participationChart, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [{
+                label: 'Nombre d\'équipes',
+                data: this.challengeStats.map(s => s.solveCount),
+                backgroundColor: '#667eea',
+                borderColor: '#5568d3',
+                borderWidth: 2
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  ticks: { stepSize: 1 },
+                  title: { display: true, text: 'Nombre d\'équipes', font: { size: 14, weight: 'bold' } }
+                },
+                x: {
+                  title: { display: true, text: 'Challenges', font: { size: 14, weight: 'bold' } }
+                }
+              }
+            }
+          }));
+
+          const withFastest = this.challengeStats.filter(s => s.fastest);
+
+          this.charts.time = markRaw(new Chart(this.$refs.timeChart, {
+            type: 'line',
+            data: {
+              labels: withFastest.map(s => `Jour ${s.day}`),
+              datasets: [{
+                label: 'Temps (minutes)',
+                data: withFastest.map(s => +(s.fastest.time / 60000).toFixed(2)),
+                borderColor: '#764ba2',
+                backgroundColor: '#764ba220',
+                borderWidth: 3,
+                tension: 0.3,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                fill: true
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                tooltip: {
+                  callbacks: {
+                    title: (items) => {
+                      const s = withFastest[items[0].dataIndex];
+                      return `${items[0].label} — ${s.fastest.name}`;
+                    },
+                    label: (ctx) => `Temps : ${this.formatDuration(ctx.parsed.y * 60000)}`
+                  }
+                }
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  title: { display: true, text: 'Temps (minutes)', font: { size: 14, weight: 'bold' } }
+                },
+                x: {
+                  title: { display: true, text: 'Challenges', font: { size: 14, weight: 'bold' } }
+                }
+              }
+            }
+          }));
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
